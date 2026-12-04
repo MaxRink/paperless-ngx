@@ -640,3 +640,13 @@ class TestChatReadLock:
             "lock released",
             "synthesize",
         ]
+
+
+def test_chat_prompt_helper_packs_top_k_chunks_into_one_llm_call() -> None:
+    from llama_index.core.prompts import PromptTemplate
+
+    helper = chat._chat_prompt_helper(8192)
+    chunks = ["word " * 1000] * chat.CHAT_RETRIEVER_TOP_K
+    prompt = PromptTemplate("Context:\n{context_str}\nQuestion: {query_str}")
+
+    assert len(helper.repack(prompt, chunks)) == 1

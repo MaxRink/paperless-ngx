@@ -36,6 +36,17 @@ def _build_refine_prompt(output_language: str | None) -> str:
     )
 
 
+def _chat_prompt_helper(context_size: int):
+    """Pack the retrieved chunks by the context window, not the chunk size.
+
+    With ``chunk_size_limit`` equal to the embedding chunk size, compact mode
+    cannot merge the top-k chunks and calls the LLM once per chunk (refine):
+    five or six sequential calls per question, and nothing streams before the
+    last one starts.
+    """
+    return get_rag_prompt_helper(chunk_size=context_size, context_size=context_size)
+
+
 def _build_document_reference(
     document: Document,
     title: str | None = None,
@@ -190,10 +201,7 @@ def _stream_chat_with_documents(
     refine_template = PromptTemplate(template=_build_refine_prompt(output_language))
     response_synthesizer = get_response_synthesizer(
         llm=client.llm,
-        prompt_helper=get_rag_prompt_helper(
-            chunk_size=config.llm_embedding_chunk_size,
-            context_size=config.llm_context_size,
-        ),
+        prompt_helper=_chat_prompt_helper(config.llm_context_size),
         text_qa_template=prompt_template,
         refine_template=refine_template,
         streaming=True,
