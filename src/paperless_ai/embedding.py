@@ -1,3 +1,4 @@
+import os
 import re
 from contextlib import suppress
 from typing import TYPE_CHECKING
@@ -19,6 +20,20 @@ from paperless_ai.client import PLACEHOLDER_API_KEY
 
 OCR_LEADER_REGEX = re.compile(r"[._\-\u00b7]{4,}")
 HORIZONTAL_WHITESPACE_REGEX = re.compile(r"[ \t\u00a0]+")
+
+
+def _embed_batch_size() -> int:
+    """Chunks per embedding request (``PAPERLESS_AI_LLM_EMBEDDING_BATCH_SIZE``).
+
+    The llama-index default of 10 makes one request of about 8k tokens. A local
+    backend that embeds one request at a time (Ollama) then keeps a chat
+    question's one-chunk query embedding waiting behind the whole batch.
+    """
+    try:
+        batch_size = int(os.environ.get("PAPERLESS_AI_LLM_EMBEDDING_BATCH_SIZE", "10"))
+        return max(1, batch_size)
+    except ValueError:
+        return 10
 
 
 def get_embedding_model(
@@ -59,6 +74,9 @@ def get_embedding_model(
                 timeout=config.llm_request_timeout,
                 http_client=http_client,
                 async_http_client=async_http_client,
+                # Paperless owns retry/defer decisions for metered embedding calls.
+                max_retries=0,
+                embed_batch_size=_embed_batch_size(),
             )
         case LLMEmbeddingBackend.HUGGINGFACE:
             from llama_index.embeddings.huggingface import HuggingFaceEmbedding
