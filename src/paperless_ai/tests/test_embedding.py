@@ -1,3 +1,4 @@
+import pickle
 from unittest.mock import ANY
 from unittest.mock import MagicMock
 from unittest.mock import call
@@ -13,6 +14,7 @@ from paperless_ai.embedding import _normalize_llm_index_text
 from paperless_ai.embedding import build_llm_index_text
 from paperless_ai.embedding import get_configured_model_name
 from paperless_ai.embedding import get_embedding_model
+from paperless_ai.exceptions import EmbeddingRateLimitError
 from paperless_testing.factories import DocumentFactory
 
 
@@ -82,8 +84,33 @@ def test_get_embedding_model_openai(mock_ai_config):
             timeout=120,
             http_client=ANY,
             async_http_client=ANY,
+            max_retries=0,
+            embed_batch_size=10,
         )
         assert model == MockOpenAIEmbedding.return_value
+
+
+def test_get_embedding_model_openai_batch_size_from_env(mock_ai_config, monkeypatch):
+    mock_ai_config.return_value.llm_embedding_backend = LLMEmbeddingBackend.OPENAI_LIKE
+    mock_ai_config.return_value.llm_endpoint = "http://test-url"
+    monkeypatch.setenv("PAPERLESS_AI_LLM_EMBEDDING_BATCH_SIZE", "2")
+
+    with patch(
+        "llama_index.embeddings.openai_like.OpenAILikeEmbedding",
+    ) as MockOpenAIEmbedding:
+        get_embedding_model(mock_ai_config.return_value)
+
+    assert MockOpenAIEmbedding.call_args.kwargs["embed_batch_size"] == 2
+
+
+def test_embedding_rate_limit_error_is_pickle_safe():
+    """Celery can deserialize the retry exception with its numeric ETA."""
+    error = EmbeddingRateLimitError(42.5)
+
+    restored = pickle.loads(pickle.dumps(error))
+
+    assert restored.retry_after == 42.5
+    assert str(restored) == "Embedding provider requested retry after 42.5s"
 
 
 def test_get_embedding_model_openai_falls_back_to_llm_api_key(mock_ai_config):
@@ -138,6 +165,8 @@ def test_get_embedding_model_openai_prefers_embedding_endpoint(mock_ai_config):
             timeout=120,
             http_client=ANY,
             async_http_client=ANY,
+            max_retries=0,
+            embed_batch_size=10,
         )
         assert model == MockOpenAIEmbedding.return_value
 
